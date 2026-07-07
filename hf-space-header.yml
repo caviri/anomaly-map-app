@@ -1,0 +1,10 @@
+---
+title: Sentinel-2 Forest Browning Monitoring
+emoji: 🌲
+colorFrom: green
+colorTo: yellow
+sdk: docker
+app_port: 7860
+pinned: false
+short_description: Switzerland-wide forest browning anomaly map
+---

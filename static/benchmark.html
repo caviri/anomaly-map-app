@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Forest-Browning Map — Pipeline, Effort & Benchmark</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0d0f12; color: #e6e6e6; line-height: 1.6;
+    font-family: -apple-system, Segoe UI, Roboto, Arial, sans-serif; }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 40px 22px 80px; }
+  header h1 { font-size: 30px; margin: 0 0 6px; }
+  header h1 b { color: #4ea1ff; }
+  header .sub { color: #9aa3ad; font-size: 15px; margin-bottom: 8px; }
+  header .meta { color: #6b7480; font-size: 12px; }
+  h2 { font-size: 21px; margin: 46px 0 10px; padding-top: 14px; border-top: 1px solid #1c2128; color: #e8eef3; }
+  h3 { font-size: 15px; color: #9fb6cf; margin: 22px 0 8px; }
+  p { color: #c6cdd6; }
+  code { background: #11151a; color: #cfe; padding: 1px 6px; border-radius: 4px; font-size: 13px; }
+  pre { background: #0a0d11; border: 1px solid #1c2128; border-radius: 8px; padding: 14px 16px; overflow:auto;
+    font-size: 13px; color: #cdd6df; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px,1fr)); gap: 12px; margin: 18px 0; }
+  .card { background: #12161c; border: 1px solid #232a33; border-radius: 10px; padding: 14px 16px; }
+  .card .n { font-size: 24px; font-weight: 800; color: #4ea1ff; }
+  .card .l { font-size: 12px; color: #9aa3ad; margin-top: 2px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; margin: 12px 0; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #1c2128; vertical-align: top; }
+  th { color: #9fb6cf; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
+  td.r, th.r { text-align: right; font-variant-numeric: tabular-nums; }
+  td code { font-size: 12px; }
+  .num { color: #e6b98a; font-variant-numeric: tabular-nums; }
+  .note { background: #11161d; border-left: 3px solid #3a86ff; border-radius: 0 8px 8px 0; padding: 11px 15px;
+    color: #b9c2cd; font-size: 13.5px; margin: 14px 0; }
+  .chartbox { background: #0f1318; border: 1px solid #1c2128; border-radius: 10px; padding: 16px; margin: 16px 0; }
+  .chartbox h3 { margin-top: 0; }
+  .diagram { background: #0f1318; border: 1px solid #1c2128; border-radius: 10px; padding: 16px; margin: 16px 0; overflow-x: auto; }
+  .diagram svg { display: block; margin: 0 auto; min-width: 600px; }
+  .diagram .bx { fill: #161b22; stroke: #2a3340; }
+  .diagram .src { fill: #13202b; stroke: #2f6f63; }
+  .diagram .app { fill: #18233a; stroke: #3a86ff; }
+  .diagram .t { fill: #e6eef6; }
+  .diagram .s { fill: #8b94a0; }
+  .diagram .ar { stroke: #46505c; stroke-width: 1.4; fill: none; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 720px) { .two { grid-template-columns: 1fr; } }
+  a { color: #4ea1ff; text-decoration: none; } a:hover { text-decoration: underline; }
+  .tag { display:inline-block; font-size:11px; color:#3a86ff; font-weight:700; letter-spacing:.05em; text-transform:uppercase; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <span class="tag">Technical report</span>
+  <h1>Forest-Browning Map — Pipeline, Effort &amp; <b>Benchmark</b></h1>
+  <div class="sub">Reproducing and benchmarking a country-wide, 10&nbsp;m, 647-date interactive
+    forest-browning anomaly map (Switzerland · Sentinel-2 NDVI).</div>
+  <div class="meta">All figures grounded in measured build logs and on-disk sizes · compute on a single CPU box.</div>
+</header>
+
+<div class="cards">
+  <div class="card"><div class="n">32 GB</div><div class="l">source zarr</div></div>
+  <div class="card"><div class="n">647</div><div class="l">dates served</div></div>
+  <div class="card"><div class="n">105.7 M</div><div class="l">forest pixels</div></div>
+  <div class="card"><div class="n">~9 h</div><div class="l">full rebuild compute</div></div>
+  <div class="card"><div class="n">~3.7 GB</div><div class="l">baked artifacts</div></div>
+  <div class="card"><div class="n">~3 k</div><div class="l">lines of code</div></div>
+  <div class="card"><div class="n">~15 d</div><div class="l">dev effort</div></div>
+  <div class="card"><div class="n">+7.5 d</div><div class="l">to benchmark-ize</div></div>
+</div>
+
+<h2>1 · The source data</h2>
+<table>
+  <tr><th>Property</th><th>Value</th></tr>
+  <tr><td>Dataset</td><td><code>ndvi_dataset_spatial.zarr</code> (anomaly scores) · <a href="https://zenodo.org/records/20748737" target="_blank" rel="noopener" style="color:#4ea1ff">Zenodo 10.5281/zenodo.20748737</a></td></tr>
+  <tr><td>Shape</td><td><code>[1137 dates × 105,715,396 forest pixels]</code>, float16</td></tr>
+  <tr><td>Chunking</td><td><b>one chunk per date</b> (whole pixel axis ≈ 211 MB / chunk)</td></tr>
+  <tr><td>Resolution</td><td>10 m, EPSG:2056 (Swiss LV95)</td></tr>
+  <tr><td>On-disk size</td><td class="num">32 GB</td></tr>
+  <tr><td>Growing-season dates served</td><td>647 of 1137 (May–Oct). Winter dates are dropped: under snow the NDVI baseline is unstable, so off-season "anomalies" are mostly snow/cloud noise, not browning — and trees aren't actively browning then anyway.</td></tr>
+  <tr><td>Valid pixels / date</td><td>~21 M (≈20% of forest); ~0.9 M with |score| ≥ 1.5</td></tr>
+</table>
+<h3>Hardware &amp; method</h3>
+<table>
+  <tr><th>Component</th><th>Spec</th></tr>
+  <tr><td>CPU</td><td><b>AMD Ryzen 9 9950X3D</b> — 16 cores / 32 threads</td></tr>
+  <tr><td>RAM</td><td>61.6 GB</td></tr>
+  <tr><td>OS / storage</td><td>Windows 11 Pro (26200) · local NVMe</td></tr>
+</table>
+<div class="note">Build times are <b>measured single-process</b> on this box. The per-date builds are
+  embarrassingly parallel → a 32-thread build would cut the ~9 h single-pass figure to roughly
+  <b>30–60 min</b>. The region-parquet Z-order sort peaks at ~8 GB RAM.</div>
+<div class="note"><b>Key constraint that shaped everything:</b> the per-date chunking means a spatial
+  sub-region can't be read cheaply — any region read decompresses the full 211 MB date chunk. Region
+  analytics across all 647 dates ≈ <b>136 GB of decompression per query</b>, so all interactive data must be
+  <b>pre-aggregated / pre-tiled</b>.</div>
+
+<h2>2 · Pipeline</h2>
+<div class="diagram">
+<svg viewBox="0 0 920 290" width="100%" font-family="Arial, sans-serif">
+  <defs><marker id="arr" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto">
+    <path d="M0,0 L7,3 L0,6 Z" fill="#5b6675"/></marker></defs>
+  <g class="ar" marker-end="url(#arr)">
+    <path d="M126,144 C146,144 150,42 159,42"/>
+    <path d="M126,144 C146,144 150,112 159,112"/>
+    <path d="M126,144 C146,144 150,182 159,182"/>
+    <path d="M126,144 C146,144 150,252 159,252"/>
+    <line x1="319" y1="42" x2="364" y2="42"/>
+    <line x1="319" y1="112" x2="364" y2="112"/>
+    <line x1="319" y1="182" x2="364" y2="182"/>
+    <line x1="319" y1="252" x2="364" y2="252"/>
+    <path d="M512,42 C542,42 546,144 554,144"/>
+    <path d="M512,112 C542,112 546,144 554,144"/>
+    <path d="M512,182 C542,182 546,144 554,144"/>
+    <path d="M512,252 C542,252 546,144 554,144"/>
+    <path d="M684,144 C708,144 714,78 729,78"/>
+    <path d="M684,144 C708,144 714,144 729,144"/>
+    <path d="M684,144 C708,144 714,210 729,210"/>
+  </g>
+  <rect class="src" x="16" y="116" width="110" height="56" rx="8"/>
+  <text class="t" x="71" y="141" font-size="13" font-weight="700" text-anchor="middle">zarr</text>
+  <text class="s" x="71" y="158" font-size="8.5" text-anchor="middle">32 GB · 1137×105.7M</text>
+  <g font-size="10.5" font-weight="700" text-anchor="middle">
+    <rect class="bx" x="159" y="24" width="160" height="36" rx="7"/><text class="t" x="239" y="46">build_raster_pmtiles.py</text>
+    <rect class="bx" x="159" y="94" width="160" height="36" rx="7"/><text class="t" x="239" y="116">build_raster_hi.py</text>
+    <rect class="bx" x="159" y="164" width="160" height="36" rx="7"/><text class="t" x="239" y="186">build_vector_perdate.py</text>
+    <rect class="bx" x="159" y="234" width="160" height="36" rx="7"/><text class="t" x="239" y="256">build_cells.py</text>
+  </g>
+  <g text-anchor="middle">
+    <rect class="bx" x="364" y="22" width="148" height="40" rx="7"/><text class="t" x="438" y="39" font-size="11" font-weight="700">raster/</text><text class="s" x="438" y="53" font-size="8.5">709 MB · PNG z3–10</text>
+    <rect class="bx" x="364" y="92" width="148" height="40" rx="7"/><text class="t" x="438" y="109" font-size="11" font-weight="700">raster_hi/</text><text class="s" x="438" y="123" font-size="8.5">1.82 GB · WebP z10–13</text>
+    <rect class="bx" x="364" y="162" width="148" height="40" rx="7"/><text class="t" x="438" y="179" font-size="11" font-weight="700">vector/</text><text class="s" x="438" y="193" font-size="8.5">559 MB · z3–9</text>
+    <rect class="bx" x="364" y="232" width="148" height="40" rx="7"/><text class="t" x="438" y="249" font-size="11" font-weight="700">cells.parquet</text><text class="s" x="438" y="263" font-size="8.5">1.8 GB · 200 m</text>
+  </g>
+  <rect class="app" x="554" y="116" width="130" height="56" rx="8"/>
+  <text class="t" x="619" y="141" font-size="12" font-weight="700" text-anchor="middle">app.py</text>
+  <text class="s" x="619" y="158" font-size="8.5" text-anchor="middle">FastAPI · tiles + DuckDB</text>
+  <g font-size="11" font-weight="700" text-anchor="middle">
+    <rect class="bx" x="729" y="60" width="170" height="36" rx="7"/><text class="t" x="814" y="82">Hybrid (vector+WebP)</text>
+    <rect class="bx" x="729" y="126" width="170" height="36" rx="7"/><text class="t" x="814" y="148">Full raster</text>
+    <rect class="bx" x="729" y="192" width="170" height="36" rx="7"/><text class="t" x="814" y="214">Original COG</text>
+  </g>
+</svg>
+</div>
+
+<h2>3 · The scripts</h2>
+<table>
+  <tr><th>Script</th><th class="r">Lines</th><th>Role</th><th>Runtime</th></tr>
+  <tr><td><code>app.py</code></td><td class="r">550</td><td>FastAPI: range-serves tiles, on-the-fly COG, DuckDB <code>/timeseries</code></td><td>—</td></tr>
+  <tr><td><code>vectorize.py</code></td><td class="r">197</td><td>Polygonize a date's pixels → NDJSON</td><td>per-date</td></tr>
+  <tr><td><code>build_cells.py</code></td><td class="r">149</td><td>zarr → 200 m exact-sum cells, Morton-sorted parquet</td><td class="num">~20 min</td></tr>
+  <tr><td><code>build_raster_hi.py</code></td><td class="r">115</td><td>Native-res WebP tiles z10–13</td><td class="num">4.7 h</td></tr>
+  <tr><td><code>build_vector_perdate.py</code></td><td class="r">112</td><td>Per-date vector PMTiles (tippecanoe)</td><td class="num">~2.5 h</td></tr>
+  <tr><td><code>build_raster_pmtiles.py</code></td><td class="r">90</td><td>PNG overview z3–10 (sign-separated MAX-pyramid)</td><td class="num">~1.5 h</td></tr>
+  <tr><td><code>deploy_*.py</code> · <code>sync_bucket.py</code></td><td class="r">135</td><td>HF upload + bucket sync</td><td>—</td></tr>
+  <tr><td><code>maplibre-vector.html</code> (Hybrid)</td><td class="r">385</td><td>double-buffer, look-ahead prefetch, HUD, basemap, Traces</td><td>—</td></tr>
+  <tr><td><code>leaflet-raster.html</code></td><td class="r">366</td><td>Original on-the-fly COG viewer</td><td>—</td></tr>
+  <tr><td><code>pmtiles-raster.html</code></td><td class="r">270</td><td>Full raster map</td><td>—</td></tr>
+  <tr><td><code>traces.js</code> · <code>timeseries.js</code></td><td class="r">473</td><td>Region-dynamics workbench + time strip</td><td>—</td></tr>
+</table>
+<p style="color:#9aa3ad;font-size:13px">≈ <b>1,348</b> lines Python · ≈ <b>1,713</b> lines JS/HTML.</p>
+
+<h2>4 · Build cost &amp; artifacts</h2>
+<div class="two">
+  <div class="chartbox"><h3>Compute per pipeline (hours)</h3><canvas id="buildChart" height="220"></canvas></div>
+  <div class="chartbox"><h3>Baked artifact size (MB)</h3><canvas id="sizeChart" height="220"></canvas></div>
+</div>
+<div class="note">The <b>WebP hi-res raster dominates (~50% of compute)</b> — every date rendered at native
+  10 m (360 tiles/date, lossless WebP). The 32 GB source zarr is excluded from the size chart (it would
+  dwarf the rest); baked artifacts total <b>~3.7 GB</b> + the 1.8 GB region parquet.</div>
+<table>
+  <tr><th>Artifact</th><th class="r">Size</th><th class="r">Count</th><th>What it is</th></tr>
+  <tr><td><code>cells.parquet</code> (200 m)</td><td class="r num">1.8 GB</td><td class="r">110 M rows</td><td>region time-series (Z-order sorted)</td></tr>
+  <tr><td><code>raster_hi/*.pmtiles</code></td><td class="r num">1.82 GB</td><td class="r">647</td><td>native WebP z10–13</td></tr>
+  <tr><td><code>raster/*.pmtiles</code></td><td class="r num">709 MB</td><td class="r">647</td><td>PNG overview z3–10</td></tr>
+  <tr><td><code>vector/*.pmtiles</code></td><td class="r num">559 MB</td><td class="r">647</td><td>vector polygons z3–9</td></tr>
+  <tr><td><code>cells.parquet</code> (1 km)</td><td class="r num">143 MB</td><td class="r">6.7 M rows</td><td>baked fallback</td></tr>
+  <tr><td><code>anomalies.pmtiles</code></td><td class="r num">57 MB</td><td class="r">1</td><td>legacy all-dates vector</td></tr>
+</table>
+
+<h2>4b · By-zoom &amp; data per session</h2>
+<div class="two">
+  <div class="chartbox"><h3>Per-date transfer at the viewport (KB)</h3><canvas id="zoomChart" height="220"></canvas></div>
+  <div class="chartbox"><h3>Whole-session data (MB)</h3><canvas id="sessChart" height="220"></canvas></div>
+</div>
+<div class="note">A user only downloads the <b>viewport</b> tiles (~16 on a laptop), not the whole archive
+  — and at low zoom the whole country is just a few tiles. <b>Counter-intuitively the heaviest zoom is
+  z9–10</b> (big vector/PNG tiles, many in view), not z13 (tiny ~2 KB WebP tiles over a small area). So
+  high-zoom play stutter was <b>latency</b> (open a new per-date archive + decode), not bandwidth —
+  exactly what the look-ahead prefetch addresses.</div>
+
+<h3>Full-archive tiles per date, by zoom (avg of 3 mid-season dates)</h3>
+<div class="two">
+  <table>
+    <tr><th>z</th><th class="r">vec tiles</th><th class="r">vec KB</th><th class="r">PNG tiles</th><th class="r">PNG KB</th></tr>
+    <tr><td>6</td><td class="r">1</td><td class="r num">17</td><td class="r">—</td><td class="r">—</td></tr>
+    <tr><td>7</td><td class="r">3</td><td class="r num">45</td><td class="r">3</td><td class="r num">54</td></tr>
+    <tr><td>8</td><td class="r">6</td><td class="r num">108</td><td class="r">6</td><td class="r num">145</td></tr>
+    <tr><td>9</td><td class="r">16</td><td class="r num">243</td><td class="r">16</td><td class="r num">358</td></tr>
+    <tr><td>10</td><td class="r">44</td><td class="r num">271</td><td class="r">42</td><td class="r num">833</td></tr>
+    <tr><td>11</td><td class="r">142</td><td class="r num">318</td><td class="r">—</td><td class="r">—</td></tr>
+  </table>
+  <table>
+    <tr><th>z</th><th class="r">WebP tiles</th><th class="r">WebP KB</th><th class="r">KB/tile</th></tr>
+    <tr><td>10</td><td class="r">42</td><td class="r num">221</td><td class="r">5.2</td></tr>
+    <tr><td>11</td><td class="r">136</td><td class="r num">507</td><td class="r">3.7</td></tr>
+    <tr><td>12</td><td class="r">427</td><td class="r num">1156</td><td class="r">2.7</td></tr>
+    <tr><td>13</td><td class="r">1312</td><td class="r num">2694</td><td class="r">2.0</td></tr>
+    <tr><td><b>all</b></td><td class="r"><b>1918</b></td><td class="r num"><b>4578</b></td><td class="r">2.4</td></tr>
+  </table>
+</div>
+
+<h3>Session estimates (our app's data, excluding external basemap)</h3>
+<table>
+  <tr><th>Session</th><th>Zoom</th><th class="r">Dates</th><th class="r">Data</th></tr>
+  <tr><td>Quick glance (scrub)</td><td>z7</td><td class="r">30</td><td class="r num">~1.2 MB</td></tr>
+  <tr><td>Full country play-through</td><td>z7</td><td class="r">647</td><td class="r num">~27 MB</td></tr>
+  <tr><td>Regional study (scrub)</td><td>z9–10</td><td class="r">100</td><td class="r num">~28 MB</td></tr>
+  <tr><td>Local-detail play (one valley)</td><td>z12–13</td><td class="r">100</td><td class="r num">~4 MB</td></tr>
+  <tr><td><b>Typical mixed session</b></td><td>mixed</td><td class="r">~150</td><td class="r num"><b>~15–20 MB</b></td></tr>
+  <tr><td>+ app shell (once) · basemap (cached)</td><td>—</td><td class="r">—</td><td class="r num">~2–3 MB</td></tr>
+</table>
+
+<h2>5 · The four rendering approaches</h2>
+<p>The same four approaches, now with the <b>measured</b> numbers behind the trade-offs. Date-switch cost is
+  the bytes actually fetched for one new date in a <b>~16-tile viewport</b> (tiles-in-view × the per-tile sizes
+  measured in §4), at a <b>regional</b> (z9) and a <b>local</b> (z13) zoom — the two regimes that feel different
+  in use.</p>
+<div class="two">
+  <div>
+    <table>
+      <tr><th>Dimension</th><th>COG (original)</th><th>Vector</th><th>Raster</th><th>Hybrid</th></tr>
+      <tr><td>Baked storage</td><td class="num">0 ¹</td><td class="num">559 MB</td><td class="num">2.5 GB</td><td class="num">3.1 GB</td></tr>
+      <tr><td>Storage / date</td><td class="num">—</td><td class="num">0.86 MB</td><td class="num">3.9 MB</td><td class="num">4.8 MB</td></tr>
+      <tr><td>Build time (1×CPU)</td><td class="num">—</td><td class="num">2.5 h</td><td class="num">6 h</td><td class="num">9 h</td></tr>
+      <tr><td>Date-switch @z9 ²</td><td>re-render</td><td class="num">243 KB</td><td class="num">358 KB</td><td class="num">243 KB</td></tr>
+      <tr><td>Date-switch @z13 ²</td><td>re-render</td><td class="num">~15 KB ³</td><td class="num">32 KB</td><td class="num">32 KB</td></tr>
+      <tr><td>Tiles / switch (z13)</td><td class="num">1 render</td><td class="num">1 (overzoom)</td><td class="num">16 WebP</td><td class="num">16 WebP</td></tr>
+      <tr><td>Max native zoom</td><td>10 m (z18)</td><td>~z9 (160 m)</td><td>10 m (z13)</td><td>10 m (z13)</td></tr>
+      <tr><td>Server render / req</td><td><b>yes</b></td><td>no</td><td>no</td><td>no</td></tr>
+    </table>
+  </div>
+  <div class="chartbox"><h3>Trade-off profile (0–5)</h3><canvas id="radarChart" height="240"></canvas></div>
+</div>
+<div class="note" style="font-size:12px">
+  ¹ COG bakes no tiles but renders on demand from the <b>~163 GB</b> source COGs, paying CPU per request.
+  ² Bytes for one date-switch in a ~16-tile viewport = measured KB/tile (§4) × tiles in view; app shell
+  (~2–3 MB) and the external basemap are cached once and excluded.
+  ³ Vector has no native tiles past z9, so it re-fetches a single z9 tile and <b>overzooms it (blocky)</b> —
+  cheap bytes, but not 10 m. Hybrid/Raster fetch 16 crisp ~2 KB WebP tiles instead.
+  Wall-clock latency (p50/p95 ms) still needs the Playwright harness in §7 — these are byte/tile counts, which are exact.</div>
+<div class="diagram">
+<svg viewBox="0 0 920 124" width="100%" font-family="Arial, sans-serif">
+  <defs>
+    <linearGradient id="gv" x1="0" x2="1"><stop offset="0" stop-color="#22427e"/><stop offset="1" stop-color="#3a6abf"/></linearGradient>
+    <linearGradient id="gw" x1="0" x2="1"><stop offset="0" stop-color="#1f6e60"/><stop offset="1" stop-color="#34a08e"/></linearGradient>
+  </defs>
+  <text class="t" x="334" y="30" font-size="12" font-weight="700" text-anchor="middle">z3–9 · vector polygons (smooth, 559 MB)</text>
+  <text class="t" x="756" y="30" font-size="12" font-weight="700" text-anchor="middle">z10–13 · native WebP (~10 m, 1.82 GB)</text>
+  <rect x="40" y="44" width="582" height="44" rx="6" fill="url(#gv)"/>
+  <rect x="634" y="44" width="246" height="44" rx="6" fill="url(#gw)"/>
+  <line x1="628" y1="38" x2="628" y2="94" stroke="#e6b98a" stroke-width="2" stroke-dasharray="3,3"/>
+  <g fill="#8b94a0" font-size="10" text-anchor="middle">
+    <text x="40" y="108">z3</text>
+    <text x="292" y="108">z6</text>
+    <text x="544" y="108">z9</text>
+    <text x="880" y="108">z13</text>
+  </g>
+  <text x="628" y="108" fill="#e6b98a" font-size="10" font-weight="700" text-anchor="middle">handoff z10</text>
+</svg>
+</div>
+
+<h2>6 · Effort estimate</h2>
+<div class="two">
+  <div class="chartbox"><h3>Development (~15 person-days)</h3><canvas id="devChart" height="260"></canvas></div>
+  <div class="chartbox"><h3>Benchmark-ization (~7.5 person-days)</h3><canvas id="benchChart" height="260"></canvas></div>
+</div>
+<div class="note"><b>Grand total ≈ 22.5 person-days (~4–5 weeks for one engineer)</b> to go from the raw zarr
+  to a polished, measured, reproducible rendering benchmark.</div>
+
+<h2>7 · Making it a benchmark — what to measure</h2>
+<p>A fair benchmark of "interactive country-wide time-series rendering" reports, per approach:</p>
+<table>
+  <tr><th>Metric</th><th>How</th></tr>
+  <tr><td>Cold load (ms, bytes)</td><td>time to first interactive frame</td></tr>
+  <tr><td>Date-switch latency (p50/p95)</td><td>ms to fully render next date, at z6 &amp; z13</td></tr>
+  <tr><td>Scrub smoothness (FPS)</td><td>sustained frames/sec at 2× / 4× play</td></tr>
+  <tr><td>Storage (bytes, bytes/date)</td><td>total baked footprint</td></tr>
+  <tr><td>Build cost (CPU-hours)</td><td>wall-clock, reproducibility</td></tr>
+  <tr><td>Resolution ceiling</td><td>finest native zoom served</td></tr>
+  <tr><td>Server dependency</td><td>render-on-request vs fully static</td></tr>
+  <tr><td>Region analytics latency</td><td><code>/timeseries</code> ms vs cell resolution</td></tr>
+</table>
+<p>Harness: a headless browser (Playwright) drives each <code>/exp/*</code> page, scripts play-throughs,
+  and captures <code>performance</code> + network traces feeding these charts.</p>
+
+<h2>8 · Reproduce</h2>
+<pre># data lives in /data (bucket): ndvi_dataset_spatial.zarr + forest_mask.npy
+
+# build artifacts (≈ 9 h total)
+python build_raster_pmtiles.py     # PNG overview z3–10
+python build_raster_hi.py          # native WebP z10–13   (the 4.7 h step)
+bash   build_vector_perdate.sh     # vector polygons z3–9
+CELL_PX=20 python build_cells.py   # 200 m region parquet
+
+# serve + deploy
+uvicorn app:app --host 0.0.0.0 --port 7860
+python deploy_files.py             # targeted HF upload</pre>
+
+<p style="color:#6b7480;font-size:12px;margin-top:40px">Forest-Browning Monitor · figures from measured
+  build logs (2026-06) · companion to <code>BENCHMARK.md</code>.</p>
+
+</div>
+
+<script>
+const GRID = "#1c2128", TICK = "#8b94a0";
+const baseOpts = (extra) => Object.assign({
+  responsive: true, plugins: { legend: { display: false } },
+  scales: { x: { grid: { color: GRID }, ticks: { color: TICK } }, y: { grid: { color: GRID }, ticks: { color: TICK } } }
+}, extra || {});
+
+new Chart(document.getElementById("buildChart"), {
+  type: "bar",
+  data: { labels: ["WebP hi-res", "vector", "PNG raster", "cells 200m", "cells 1km"],
+    datasets: [{ data: [4.7, 2.5, 1.5, 0.33, 0.25],
+      backgroundColor: ["#e0653a", "#4ea1ff", "#9fb6cf", "#2f8d7e", "#5cb3a2"] }] },
+  options: baseOpts({ scales: { x:{grid:{color:GRID},ticks:{color:TICK}}, y: { beginAtZero: true, grid:{color:GRID}, ticks: { color: TICK, callback: v => v + " h" } } } })
+});
+
+new Chart(document.getElementById("sizeChart"), {
+  type: "bar",
+  data: { labels: ["cells 200m", "raster_hi", "raster", "vector", "cells 1km", "anomalies"],
+    datasets: [{ data: [1844, 1823, 709, 559, 143, 57],
+      backgroundColor: ["#2f8d7e", "#e0653a", "#d4914f", "#4ea1ff", "#5cb3a2", "#8b94a0"] }] },
+  options: baseOpts({ scales: { x:{grid:{color:GRID},ticks:{color:TICK}}, y: { beginAtZero: true, grid:{color:GRID}, ticks: { color: TICK, callback: v => v + " MB" } } } })
+});
+
+new Chart(document.getElementById("radarChart"), {
+  type: "radar",
+  data: {
+    labels: ["Build-cheap", "Storage-eff", "Load-speed", "Scrub-smooth", "Resolution", "No-server"],
+    datasets: [
+      { label: "COG", data: [4,4,2,1,5,0], borderColor: "#9fb6cf", backgroundColor: "rgba(159,182,207,.12)" },
+      { label: "Vector", data: [3,4,5,5,2,5], borderColor: "#4ea1ff", backgroundColor: "rgba(78,161,255,.12)" },
+      { label: "Raster", data: [2,2,3,3,5,5], borderColor: "#d4914f", backgroundColor: "rgba(212,145,79,.12)" },
+      { label: "Hybrid", data: [1,2,4,4,5,5], borderColor: "#2f8d7e", backgroundColor: "rgba(47,141,126,.18)" }
+    ]
+  },
+  options: { responsive: true, plugins: { legend: { labels: { color: "#c6cdd6", boxWidth: 12, font: { size: 11 } } } },
+    scales: { r: { angleLines: { color: GRID }, grid: { color: GRID }, pointLabels: { color: TICK, font: { size: 10 } },
+      ticks: { display: false, stepSize: 1 }, min: 0, max: 5 } } }
+});
+
+const hbar = (id, labels, data) => new Chart(document.getElementById(id), {
+  type: "bar",
+  data: { labels, datasets: [{ data, backgroundColor: "#4ea1ff" }] },
+  options: { indexAxis: "y", responsive: true, plugins: { legend: { display: false } },
+    scales: { x: { beginAtZero: true, grid: { color: GRID }, ticks: { color: TICK, callback: v => v + " d" } },
+      y: { grid: { color: GRID }, ticks: { color: "#c6cdd6", font: { size: 11 } } } } }
+});
+hbar("devChart",
+  ["Data audit", "Raster pipeline", "WebP hi-res", "Vector pipeline", "Hybrid frontend", "Region dynamics", "Deployment", "Polish & docs"],
+  [1.0, 2.5, 1.0, 2.5, 3.0, 2.5, 1.5, 1.0]);
+hbar("benchChart",
+  ["Metrics + harness", "Automated runs", "Reproducible build", "Aggregate + plots", "Write-up"],
+  [2.0, 2.0, 1.5, 1.0, 1.0]);
+
+new Chart(document.getElementById("zoomChart"), {
+  type: "bar",
+  data: { labels: ["z6", "z7", "z9", "z10", "z12", "z13"],
+    datasets: [{ data: [20, 41, 240, 315, 45, 35],
+      backgroundColor: ["#4ea1ff", "#4ea1ff", "#4ea1ff", "#d4914f", "#2f8d7e", "#2f8d7e"] }] },
+  options: baseOpts({ scales: { x:{grid:{color:GRID},ticks:{color:TICK}}, y: { beginAtZero: true, grid:{color:GRID}, ticks: { color: TICK, callback: v => v + " KB" } } },
+    plugins: { legend: { display: false }, tooltip: { callbacks: { afterLabel: (c) => ["z6–9 vector", "z6–9 vector", "z6–9 vector", "z10 PNG raster", "z11+ WebP", "z11+ WebP"][c.dataIndex] } } } })
+});
+
+new Chart(document.getElementById("sessChart"), {
+  type: "bar",
+  data: { labels: ["Glance 30", "Country 647", "Regional 100", "Local 100", "Typical 150"],
+    datasets: [{ data: [1.2, 27, 28, 4, 18],
+      backgroundColor: ["#9fb6cf", "#4ea1ff", "#d4914f", "#2f8d7e", "#e0653a"] }] },
+  options: baseOpts({ scales: { x:{grid:{color:GRID},ticks:{color:TICK,font:{size:10}}}, y: { beginAtZero: true, grid:{color:GRID}, ticks: { color: TICK, callback: v => v + " MB" } } } })
+});
+</script>
+</body>
+</html>

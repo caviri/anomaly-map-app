@@ -1,3 +1,5 @@
+data/ndvi_dataset_spatial.zarr
+forest_mask.npy
 cog_cache/
 tile_cache/
 .venv/
@@ -5,3 +7,20 @@ __pycache__/
 *.pyc
 *.egg-info/
 .env
+.hf_README.md
+.deploy_stage/
+
+# tile-build artifacts
+*.ndjson
+*.mbtiles
+*.pmtiles
+*.parquet
+proto*
+dates.json
+raster_index.json
+raster/
+geojson_cache/
+
+# build/deploy logs and backups
+*.log
+*.bak

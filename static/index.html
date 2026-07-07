@@ -1,272 +1,164 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 
 <head>
     <meta charset="utf-8" />
-    <title>Forest Browning Monitor</title>
-    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Forest Browning Monitor — Optimization Experiments</title>
     <style>
-        * {
-            box-sizing: border-box;
-            margin: 0;
-            padding: 0;
-        }
-
+        :root { color-scheme: dark; }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
         body {
-            font-family: Arial, sans-serif;
-            background: #111;
+            font-family: -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+            background: #0d0f12; color: #e6e6e6; line-height: 1.5;
+            padding: 66px 20px 40px; max-width: 1000px; margin: 0 auto;
         }
-
-        #map {
-            position: fixed;
-            top: 0;
-            left: 0;
-            right: 0;
-            bottom: 56px;
+        .topbar { position: fixed; top: 0; left: 0; right: 0; height: 46px; z-index: 30; display: flex; align-items: center;
+            gap: 12px; padding: 0 16px; background: rgba(13,15,18,.92); backdrop-filter: blur(6px); border-bottom: 1px solid #232a33; }
+        .topbar a.home { color: #e8eef3; font-weight: 700; font-size: 15px; text-decoration: none; white-space: nowrap; }
+        .topbar a.home b { color: #4ea1ff; }
+        .topbar .sub-bar { color: #97a0ab; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        @media (max-width: 640px) { .topbar .sub-bar { display: none; } }
+        h1 { font-size: 26px; font-weight: 700; }
+        .sub { color: #9aa3ad; margin: 6px 0 28px; font-size: 14px; }
+        .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
+        a.card {
+            display: block; text-decoration: none; color: inherit;
+            background: #161a20; border: 1px solid #232a33; border-radius: 10px;
+            padding: 18px; transition: border-color .15s, transform .15s;
         }
-
-        #controls {
-            position: fixed;
-            bottom: 0;
-            left: 0;
-            right: 0;
-            height: 56px;
-            background: rgba(20, 20, 20, 0.92);
-            display: flex;
-            align-items: center;
-            gap: 12px;
-            padding: 0 16px;
-            z-index: 1000;
-        }
-
-        #btn-prev,
-        #btn-next {
-            background: none;
-            border: 1px solid #666;
-            color: #ddd;
-            font-size: 16px;
-            width: 30px;
-            height: 30px;
-            cursor: pointer;
-            border-radius: 4px;
-            flex-shrink: 0;
-            line-height: 1;
-        }
-
-        #btn-prev:hover,
-        #btn-next:hover {
-            border-color: #ccc;
-            color: #fff;
-        }
-
-        #date-label {
-            color: #eee;
-            font-size: 14px;
-            font-weight: bold;
-            min-width: 100px;
-            flex-shrink: 0;
-        }
-
-        #slider {
-            flex: 1;
-            accent-color: #e07020;
-            cursor: pointer;
-        }
-
-        #slider:disabled,
-        #btn-prev:disabled,
-        #btn-next:disabled {
-            opacity: 0.4;
-            cursor: wait;
-        }
-
-        #status {
-            color: #aaa;
-            font-size: 12px;
-            min-width: 110px;
-            text-align: right;
-            flex-shrink: 0;
-        }
-
-        #status.loading {
-            color: #e07020;
-        }
-
-        .legend {
-            background: rgba(20, 20, 20, 0.88);
-            color: #ddd;
-            padding: 10px 12px;
-            border-radius: 5px;
-            font-family: Arial, sans-serif;
-            font-size: 12px;
-            line-height: 1.4;
-        }
-
-        .legend strong {
-            font-size: 12px;
-        }
-
-        .legend-row {
-            display: flex;
-            align-items: center;
-            margin-top: 6px;
-            gap: 7px;
-        }
-
-        .legend-swatch {
-            width: 14px;
-            height: 14px;
-            flex-shrink: 0;
-            border: 1px solid #555;
+        a.card:hover { border-color: #3a86ff; transform: translateY(-2px); }
+        a.card.soon { opacity: .5; pointer-events: none; }
+        .tag { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: #3a86ff; font-weight: 700; }
+        .title { font-size: 17px; font-weight: 600; margin: 6px 0; }
+        .desc { font-size: 13px; color: #aab2bd; }
+        .soon .tag { color: #b08900; }
+        footer { margin-top: 30px; font-size: 12px; color: #6b7480; }
+        .section { margin-top: 38px; }
+        .section h2 { font-size: 19px; font-weight: 700; color: #e8eef3; }
+        .section p.lead { color: #9aa3ad; font-size: 13.5px; margin: 5px 0 14px; }
+        table.files { width: 100%; border-collapse: collapse; font-size: 13px; }
+        table.files th, table.files td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #232a33; vertical-align: top; }
+        table.files th { color: #9fb6cf; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
+        table.files td code { color: #cfe; background: #11151a; padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+        table.files td.sz { color: #e6b98a; white-space: nowrap; font-variant-numeric: tabular-nums; }
+        table.files td a { color: #4ea1ff; text-decoration: none; }
+        table.files td a:hover { text-decoration: underline; }
+        .attrib { background: #11151a; border: 1px solid #232a33; border-radius: 10px; padding: 16px 18px; font-size: 13px; line-height: 1.65; }
+        .attrib h3 { color: #9fb6cf; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; margin: 13px 0 3px; }
+        .attrib h3:first-child { margin-top: 0; }
+        .attrib a { color: #4ea1ff; text-decoration: none; }
+        .attrib a:hover { text-decoration: underline; }
+        .attrib .muted { color: #8b94a0; font-size: 12px; }
+        @media (max-width: 640px) {
+            body { padding: 56px 14px 22px; }
+            h1 { font-size: 21px; }
+            .sub { margin-bottom: 20px; }
+            .grid { grid-template-columns: 1fr; gap: 12px; }
+            table.files th:nth-child(2), table.files td.sz { display: none; }
         }
     </style>
 </head>
 
 <body>
+    <div class="topbar">
+        <a class="home" href="/">🌲 Forest <b>Browning</b> Monitor</a>
+        <span class="sub-bar">Switzerland-wide Sentinel-2 browning anomalies · 2017–2025</span>
+        <a href="/benchmark" style="margin-left:auto;color:#9fb6cf;font-size:12px;text-decoration:none;white-space:nowrap">📊 Benchmark report</a>
+    </div>
+    <h1>Forest Browning Monitor Optimization Experiments</h1>
+    <p class="sub">Switzerland-wide forest-<b>browning</b> (−) and <b>greening</b> (+) anomalies from Sentinel-2
+        NDVI time series — 105.7 M forest pixels at 10 m, 650 growing-season dates (2017–2025). All views share
+        the same real data and date axis: scrub through time, toggle layers, and <b>draw a region</b> to chart how
+        its browning and greening evolve. Pre-baked tiles are read by range — no per-frame tile server. Pick a
+        rendering:</p>
 
-    <div id="map"></div>
+    <div class="grid">
+        <a class="card" href="/exp/maplibre-vector">
+            <div class="tag">MapLibre · hybrid</div>
+            <div class="title">Hybrid (vector + raster)</div>
+            <div class="desc">The recommended view. Smooth per-date vector polygons at country scale that hand
+                off to native ~10 m WebP raster as you zoom in — light at a distance, pixel-exact up close. Layers
+                panel, basemap switcher, big date + cursor read-out, and the Traces workbench (draw regions →
+                compare browning / greening over time).</div>
+        </a>
 
-    <div id="controls">
-        <button id="btn-prev">&#8592;</button>
-        <span id="date-label">—</span>
-        <input id="slider" type="range" min="0" value="0" />
-        <button id="btn-next">&#8594;</button>
-        <span id="status"></span>
+        <a class="card" href="/exp/pmtiles-raster">
+            <div class="tag">PMTiles · raster</div>
+            <div class="title">Full raster (PMTiles)</div>
+            <div class="desc">Pure raster: a z3–10 PNG overview that hands off to native ~10 m WebP at z11+,
+                all range-served from per-date PMTiles archives — no tile server. Same Layers + Traces panel,
+                basemap switcher and date / cursor read-out.</div>
+        </a>
+
+        <a class="card" href="/exp/raster-dots">
+            <div class="tag">MapLibre · reverse hybrid</div>
+            <div class="title">Reverse hybrid (raster + dots)</div>
+            <div class="desc">The opposite split: raster low–mid zoom, then at <b>z14+</b> every anomalous pixel
+                becomes a vector <b>dot</b> sized to ~10 m — crisp past native resolution where the raster goes
+                blocky. Points are cheaper than polygons (which exploded at high zoom). Zoom all the way in to see it.</div>
+        </a>
+
+        <a class="card" href="/exp/leaflet-raster">
+            <div class="tag">Leaflet · raster</div>
+            <div class="title">Original app (on-the-fly COG)</div>
+            <div class="desc">The original pipeline, kept for comparison: the server reprojects a
+                Cloud-Optimized GeoTIFF per date and serves PNG tiles — a fresh render and fetch on every date.</div>
+        </a>
     </div>
 
-    <script>
-        var map = L.map("map", { zoomControl: true, maxZoom: 18 }).setView([46.8, 8.2], 8);
+    <div class="section">
+        <h2>Data &amp; artifacts</h2>
+        <p class="lead">Everything is derived from the real Sentinel-2 NDVI anomaly zarr — no synthetic data. The
+            large tile archives and the source zarr live in the <code>/data</code> bucket / Space image.
+            See the <a href="/benchmark">pipeline &amp; benchmark report</a> for build times, per-zoom sizes and session-transfer estimates.</p>
+        <table class="files">
+            <thead><tr><th>Artifact</th><th>Size</th><th>What it is</th></tr></thead>
+            <tbody>
+                <tr><td><code>ndvi_dataset_spatial.zarr</code></td><td class="sz">32 GB</td>
+                    <td>Source dataset — Sentinel-2 NDVI anomaly scores, 105.7 M forest pixels × 1137 dates (10 m, EPSG:2056, float16). Every tile and aggregate below is derived from this.
+                        <a href="https://zenodo.org/records/20748737" target="_blank" rel="noopener">Zenodo</a> ·
+                        <a href="https://arxiv.org/abs/2604.02074" target="_blank" rel="noopener">paper</a> ·
+                        <a href="https://github.com/SamanthaBiegel/s2-forest-browning-monitoring" target="_blank" rel="noopener">code</a></td></tr>
+                <tr><td><code>raster_hi/*.pmtiles</code></td><td class="sz">1.7 GB</td>
+                    <td>647 per-date native-resolution WebP raster tiles, z10–13 (~10 m). High-zoom detail.</td></tr>
+                <tr><td><code>cells.parquet</code> (200 m)</td><td class="sz">1.8 GB</td>
+                    <td>Region time-series store — 200 m exact-sum cells, Z-order sorted for fast DuckDB bbox queries.</td></tr>
+                <tr><td><code>raster/*.pmtiles</code></td><td class="sz">678 MB</td>
+                    <td>647 per-date PNG overview tiles, z3–10. Country-to-regional zoom.</td></tr>
+                <tr><td><code>vector/*.pmtiles</code></td><td class="sz">535 MB</td>
+                    <td>647 per-date vector polygon tiles, z3–9. The smooth low-zoom half of the hybrid view.</td></tr>
+                <tr><td><code>cells.parquet</code> (1 km)</td><td class="sz">143 MB</td>
+                    <td>Baked 1 km fallback for the time-series when the 200 m bucket file is absent.</td></tr>
+                <tr><td><code>anomalies.pmtiles</code></td><td class="sz">57 MB</td>
+                    <td>Legacy single all-dates vector archive (client-side date filter).</td></tr>
+            </tbody>
+        </table>
+    </div>
 
-        L.tileLayer(
-            "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-            { attribution: "&copy; Esri", opacity: 0.6, maxZoom: 18 }
-        ).addTo(map);
+    <div class="section">
+        <h2>Attribution</h2>
+        <div class="attrib">
+            <h3>Reference</h3>
+            <p><b>Country-wide, high-resolution monitoring of forest browning with Sentinel-2</b><br>
+                Samantha Biegel¹, David Brüggemann², Francesco Grossi³, Michele Volpi², Konrad Schindler¹, Benjamin D. Stocker⁴<br>
+                <span class="muted">¹ ETH Zurich · ² Swiss Data Science Center · ³ WSL · ⁴ University of Bern</span><br>
+                <a href="https://samanthabiegel.github.io/forestbrowning/" target="_blank" rel="noopener">samanthabiegel.github.io/forestbrowning</a></p>
+            <h3>Credits</h3>
+            <p>Forest-browning research &amp; data — Samantha Biegel, ETH Zürich
+                (<a href="https://forest-monitoring.org" target="_blank" rel="noopener">forest-monitoring.org</a>).<br>
+                Interactive-app optimization — Carlos Vivar Rios, Swiss Data Science Center (SDSC).</p>
+            <h3>Data &amp; basemaps</h3>
+            <p class="muted">Sentinel-2 NDVI browning anomalies
+                (<a href="https://zenodo.org/records/20748737" target="_blank" rel="noopener">Zenodo · 10.5281/zenodo.20748737</a>) ·
+                Biogeographic regions BAFU / swisstopo (N2020) · Basemaps: Esri World Imagery, swisstopo, CARTO / OpenStreetMap.</p>
+        </div>
+    </div>
 
-        var dates = [];
-        var currentLayer = null;
-        var cfg = null;
-        var pendingId = 0;
-
-        var slider = document.getElementById("slider");
-        var dateLabel = document.getElementById("date-label");
-        var statusEl = document.getElementById("status");
-        var btnPrev = document.getElementById("btn-prev");
-        var btnNext = document.getElementById("btn-next");
-
-        function setStatus(msg, loading) {
-            statusEl.textContent = msg;
-            statusEl.className = loading ? "loading" : "";
-        }
-        function setLoading(loading) {
-            slider.disabled = loading;
-            btnPrev.disabled = loading;
-            btnNext.disabled = loading;
-            setStatus(loading ? "Loading…" : "", loading);
-        }
-
-        function loadDate(idx) {
-            if (!cfg || dates.length === 0) return;
-            var myId = ++pendingId;
-            dateLabel.textContent = dates[idx];
-            setLoading(true);
-
-            var newLayer = L.tileLayer(
-                window.location.origin + "/tiles/" + idx + "/{z}/{x}/{y}.png",
-                {
-                    opacity: 0.85,
-                    maxNativeZoom: 15,
-                    maxZoom: 18,
-                    tileSize: 256,
-                    updateWhenIdle: false,
-                }
-            );
-
-            newLayer.once("load", function () {
-                if (myId !== pendingId) { map.removeLayer(newLayer); return; }
-                if (currentLayer) map.removeLayer(currentLayer);
-                currentLayer = newLayer;
-                setLoading(false);
-            });
-
-            newLayer.on("tileerror", function (e) { console.warn("tile error", e); });
-            newLayer.addTo(map);
-        }
-
-        var debounceTimer = null;
-        slider.addEventListener("input", function () {
-            var idx = parseInt(slider.value);
-            dateLabel.textContent = dates[idx] || "—";
-            clearTimeout(debounceTimer);
-            debounceTimer = setTimeout(function () { loadDate(idx); }, 1200);
-        });
-
-        btnPrev.addEventListener("click", function () {
-            var v = Math.max(0, parseInt(slider.value) - 1);
-            slider.value = v;
-            clearTimeout(debounceTimer);
-            loadDate(v);
-        });
-        btnNext.addEventListener("click", function () {
-            var v = Math.min(dates.length - 1, parseInt(slider.value) + 1);
-            slider.value = v;
-            clearTimeout(debounceTimer);
-            loadDate(v);
-        });
-
-        document.addEventListener("keydown", function (e) {
-            if (e.key === "ArrowLeft") btnPrev.click();
-            if (e.key === "ArrowRight") btnNext.click();
-        });
-
-        function buildLegend(colors, vmin, vmax) {
-            var legend = L.control({ position: "bottomright" });
-            legend.onAdd = function () {
-                var div = L.DomUtil.create("div", "legend");
-                var stops = [];
-                for (var i = 0; i <= 255; i += 25) stops.push(colors[Math.min(i, 255)]);
-                var grad = "linear-gradient(to right, " + stops.join(",") + ")";
-                div.innerHTML =
-                    "<strong>Anomaly score</strong>" +
-                    "<div style='width:180px;height:12px;margin:6px 0 2px;" +
-                    "border:1px solid #555;background:" + grad + ";'></div>" +
-                    "<div style='display:flex;justify-content:space-between;margin-bottom:4px;'>" +
-                    "<span>" + vmin.toFixed(1) + "</span><span>" + vmax.toFixed(1) + "</span>" +
-                    "</div>" +
-                    "<div class='legend-row'>" +
-                    "<div class='legend-swatch' style='background:#464646;'></div>" +
-                    "<span>Cloud / no valid observation</span>" +
-                    "</div>";
-                return div;
-            };
-            return legend;
-        }
-
-        function addSwitzerlandOutline() {
-            fetch("/switzerland")
-                .then(function (r) { return r.json(); })
-                .then(function (geojson) {
-                    L.geoJSON(geojson, {
-                        style: { color: "#ffffff", weight: 1.5, fillOpacity: 0, opacity: 0.7 }
-                    }).addTo(map);
-                });
-        }
-
-        Promise.all([
-            fetch("/config").then(function (r) { return r.json(); }),
-            fetch("/dates").then(function (r) { return r.json(); }),
-        ]).then(function (results) {
-            cfg = results[0];
-            dates = results[1].dates;
-
-            slider.max = dates.length - 1;
-            slider.value = 0;
-
-            buildLegend(cfg.colors, cfg.vmin, cfg.vmax).addTo(map);
-            addSwitzerlandOutline();
-            loadDate(0);
-        });
-    </script>
+    <footer>One backend (<code>app.py</code>) serves them all: per-date <code>/vector/{d}.pmtiles</code> +
+        <code>/raster/{d}.pmtiles</code> + <code>/raster_hi/{d}.pmtiles</code>, <code>/timeseries</code> (DuckDB),
+        <code>/dates</code>, <code>/switzerland</code>.</footer>
+    <script src="/about.js"></script>
 </body>
 
 </html>

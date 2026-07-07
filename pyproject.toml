@@ -13,8 +13,11 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "anyio",
+    "duckdb",
     "fastapi",
     "geopandas ~= 1.1",
+    "huggingface-hub",
+    "shapely",
     "matplotlib ~= 3.10",
     "numpy ~= 1.26",
     "pandas ~= 2.2",

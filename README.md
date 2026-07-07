@@ -21,3 +21,17 @@ The required datasets (`forest_mask.npy`, `ndvi_dataset_temporal.zarr`, `ndvi_da
 ```bash
 uv run uvicorn app:app
 ```
+
+## Deployment
+
+This app runs as a Hugging Face Docker Space, with the datasets living in the
+Space's persistent-storage bucket (mounted at `/data`). See [AGENTS.md](AGENTS.md)
+for the architecture, the `./data -> /data` symlink, and the bucket layout.
+
+Deploy with the Hugging Face CLI (`hf`) via the helper script, which prepends
+`hf-space-header.yml` to the README and uploads the code (not the data):
+
+```powershell
+pip install -U "huggingface_hub[cli]"   # provides the `hf` CLI
+./deploy.ps1
+```

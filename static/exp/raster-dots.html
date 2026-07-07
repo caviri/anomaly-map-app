@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Reverse hybrid — raster + dots</title>
+    <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
+    <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+    <script src="https://unpkg.com/pmtiles@3.2.1/dist/pmtiles.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: Arial, sans-serif; background: #111; }
+        #map { position: fixed; top: 46px; left: 0; right: 0; bottom: 56px; }
+        #controls { position: fixed; bottom: 0; left: 0; right: 0; height: 56px; background: rgba(20,20,20,.92);
+            display: flex; align-items: center; gap: 12px; padding: 0 16px; z-index: 1000; }
+        button { background: none; border: 1px solid #666; color: #ddd; font-size: 16px; width: 30px; height: 30px;
+            cursor: pointer; border-radius: 4px; flex-shrink: 0; }
+        #date-label { color: #eee; font-size: 14px; font-weight: bold; min-width: 100px; }
+        #slider { flex: 1; accent-color: #e07020; cursor: pointer; }
+        #status { color: #aaa; font-size: 12px; min-width: 120px; text-align: right; }
+        .note { position: fixed; top: 56px; left: 10px; z-index: 1000; background: rgba(20,20,20,.82);
+            color: #cfe; padding: 9px 13px; border-radius: 6px; font-size: 12px; max-width: 330px; line-height: 1.5; }
+        .note b { color: #9fd3ff; }
+        #err { position: fixed; top: 120px; right: 10px; z-index: 1000; background: rgba(150,30,30,.9);
+            color: #ffe; padding: 9px 12px; border-radius: 6px; font-size: 12px; display: none; }
+        /* Top-right HUD: big date + zoom / cursor read-out */
+        #hud { position: fixed; top: 54px; right: 12px; z-index: 22; text-align: right; pointer-events: none;
+            font-family: Arial, sans-serif; text-shadow: 0 1px 5px rgba(0,0,0,.85); }
+        #hud-date { font-size: 27px; font-weight: 800; color: #fff; letter-spacing: .5px; line-height: 1.1; }
+        #hud-info { font-size: 12px; color: #bfe0d6; margin-top: 3px; font-variant-numeric: tabular-nums; }
+        #hud-date.loading { animation: hudpulse .9s ease-in-out infinite; }
+        #hud-date.loading::after { content: ""; display: inline-block; width: 10px; height: 10px; margin-left: 9px;
+            border: 2px solid rgba(255,255,255,.3); border-top-color: #fff; border-radius: 50%; vertical-align: middle; animation: hudspin .7s linear infinite; }
+        @keyframes hudpulse { 0%,100% { opacity: 1; } 50% { opacity: .55; } }
+        @keyframes hudspin { to { transform: rotate(360deg); } }
+        #ts-panel .bm-row { display: flex; gap: 4px; margin-top: 4px; }
+        #ts-panel .bm { flex: 1; background: #1a2129; border: 1px solid #313a45; color: #cdd6df; border-radius: 4px;
+            padding: 4px 2px; font-size: 11px; cursor: pointer; }
+        #ts-panel .bm:hover { border-color: #4ea1ff; }
+        #ts-panel .bm.active { background: #2a4a8f; border-color: #3a86ff; color: #fff; }
+        @media (max-width: 640px) {
+            #map { bottom: 62px; }
+            #controls { height: 62px; gap: 8px; padding: 0 10px; }
+            #controls button { width: 44px; height: 44px; font-size: 20px; }
+            #speed { height: 44px; font-size: 15px; }
+            #slider { height: 30px; }
+            #date-label { min-width: 78px; font-size: 13px; }
+            #status { display: none; }
+            .note { font-size: 11px; max-width: 58vw; padding: 7px 10px; }
+            #hud { top: 50px; right: 8px; } #hud-date { font-size: 18px; } #hud-info { font-size: 10px; }
+        }
+        .topbar { position: fixed; top: 0; left: 0; right: 0; height: 46px; z-index: 30; display: flex; align-items: center; gap: 12px; padding: 0 14px; background: rgba(13,15,18,.92); backdrop-filter: blur(6px); border-bottom: 1px solid #232a33; font-family: Arial, sans-serif; }
+        .topbar a.home { color: #e8eef3; font-weight: 700; font-size: 15px; text-decoration: none; white-space: nowrap; }
+        .topbar a.home b { color: #4ea1ff; }
+        .topbar .sub { color: #97a0ab; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .topbar .right { margin-left: auto; }
+        .topbar .right a { color: #9fb6cf; font-size: 12px; text-decoration: none; }
+        .topbar .right a:hover { color: #cfe; }
+        @media (max-width: 640px) { .topbar { height: 44px; } .topbar .sub { display: none; } .topbar a.home { font-size: 14px; } }
+    </style>
+</head>
+
+<body>
+    <div class="topbar">
+      <a class="home" href="/">🌲 Forest <b>Browning</b> Monitor</a>
+      <span class="sub">REVERSE hybrid · raster z3–13 → anomaly DOTS (1 vector point / pixel, ~10 m) at z14+</span>
+      <span class="right"><a href="/">← experiments</a></span>
+    </div>
+    <div id="map"></div>
+    <div id="hud"><div id="hud-date">—</div><div id="hud-info">z —</div></div>
+    <div id="ts-panel">
+        <div class="tsp-sec">
+            <div class="tsp-h">Layers</div>
+            <label><input type="checkbox" id="t-anom" checked><span class="sw" style="background:#a85410"></span>anomalies (− browning / + greening)</label>
+            <div style="margin-top:7px;width:100%;height:10px;border:1px solid #555;border-radius:2px;
+                background:linear-gradient(to right,#5a2806,#8f4d12,#d4914f,#f2ddc2,#ffffff,#cce9e1,#5cb3a2,#176a5f,#0b4f47)"></div>
+            <div style="display:flex;justify-content:space-between;color:#8b94a0;font-size:9px;margin-top:2px"><span>−7</span><span>0</span><span>+7</span></div>
+            <div style="color:#8b94a0;font-size:10px;margin-top:7px;line-height:1.45">Raster z3–13 → <b style="color:#bfe0d6">dots</b> (1 vector point / pixel, ~10&nbsp;m) at <b style="color:#bfe0d6">z14+</b>. Zoom in past z14 — crisp dots instead of blocky raster.</div>
+            <div class="tsp-h" style="margin-top:9px">Basemap</div>
+            <div class="bm-row">
+                <button class="bm active" data-bm="sat">Satellite</button>
+                <button class="bm" data-bm="topo">Swiss topo</button>
+                <button class="bm" data-bm="light">Light</button>
+            </div>
+        </div>
+        <!-- Traces section built by traces.js -->
+    </div>
+    <div id="err"></div>
+    <div id="controls">
+        <button id="btn-play">&#9654;</button>
+        <button id="prev">&#8592;</button>
+        <span id="date-label">—</span>
+        <input id="slider" type="range" min="0" value="0" />
+        <button id="next">&#8594;</button>
+        <select id="speed"><option value="0.5">0.5&#215;</option><option value="1" selected>1&#215;</option><option value="2">2&#215;</option><option value="4">4&#215;</option></select>
+        <span id="status"></span>
+    </div>
+
+    <script>
+        const ORIGIN = window.location.origin;
+        // diverging colour by severity band b (1..6 browning, 7..12 greening) — same as the vector
+        const DIV_MATCH = ["match", ["get", "b"],
+            1, "#f2ddc2", 2, "#e6b98a", 3, "#d4914f", 4, "#b86b25", 5, "#8f4d12", 6, "#5a2806",
+            7, "#cce9e1", 8, "#99cfc2", 9, "#5cb3a2", 10, "#2f8d7e", 11, "#176a5f", 12, "#0b4f47", "#cccccc"];
+        const protocol = new pmtiles.Protocol();
+        maplibregl.addProtocol("pmtiles", protocol.tile);
+
+        const map = new maplibregl.Map({
+            container: "map", center: [8.2, 46.8], zoom: 7, minZoom: 4, maxZoom: 18,
+            style: {
+                version: 8,
+                sources: { sat: { type: "raster", tileSize: 256, attribution: "© Esri",
+                    tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"] } },
+                layers: [{ id: "sat", type: "raster", source: "sat", paint: { "raster-opacity": 0.65 } }]
+            }
+        });
+        window.tsMap = map; window.tsKind = "maplibre";
+        window.tsNoBoxDraw = true;   // the Traces panel owns region drawing
+        map.keyboard.disable();      // arrow keys drive the time slider only, not map pan (drag with the mouse)
+        map.on("error", (e) => {
+            const el = document.getElementById("err"); el.style.display = "block";
+            el.textContent = "tile error: " + (e && e.error && e.error.message ? e.error.message : "see console");
+        });
+
+        // Top-right HUD: zoom + cursor coordinates (the big date is set in showArchive).
+        const hudDate = document.getElementById("hud-date"), hudInfo = document.getElementById("hud-info");
+        let lastLL = null;
+        function updateHud() {
+            const z = map.getZoom().toFixed(1);
+            hudInfo.textContent = lastLL ? ("z" + z + " · " + lastLL.lng.toFixed(4) + ", " + lastLL.lat.toFixed(4)) : ("z" + z);
+        }
+        map.on("mousemove", (e) => { lastLL = e.lngLat; updateHud(); });
+        map.on("zoom", updateHud); map.on("move", updateHud); map.on("load", updateHud);
+
+        // Basemap switcher — swaps the bottom raster source's tiles in place (3 options).
+        const BASEMAPS = {
+            sat:   { tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"], opacity: 0.65 },
+            topo:  { tiles: ["https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-farbe/default/current/3857/{z}/{x}/{y}.jpeg"], opacity: 0.9 },
+            light: { tiles: ["https://a.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png", "https://b.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png", "https://c.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png"], opacity: 1.0 },
+        };
+        function setBasemap(key) {
+            const b = BASEMAPS[key], s = map.getSource("sat");
+            if (!b || !s) return;
+            s.setTiles(b.tiles);
+            map.setPaintProperty("sat", "raster-opacity", b.opacity);
+            document.querySelectorAll(".bm").forEach((x) => x.classList.toggle("active", x.dataset.bm === key));
+        }
+        document.querySelectorAll(".bm").forEach((b) => b.onclick = () => setBasemap(b.dataset.bm));
+
+        const slider = document.getElementById("slider"), label = document.getElementById("date-label"),
+            statusEl = document.getElementById("status");
+        let items = [];   // [{d, date}]
+
+        // DOUBLE-BUFFERED per date: the new date's two raster layers are added and the
+        // previous date is removed only once the visible one has loaded — so there is no
+        // blank flash, and play() can await the load instead of racing a fixed timer.
+        let seq = 0, curArch = null, pendArch = null, warm = null;
+
+        // REVERSE hybrid: raster overview z3–10, native WebP z11–13, then ANOMALY DOTS at
+        // z14+ (one vector point per pixel, sized to ~10 m) — crisp past native resolution
+        // where the raster would just upscale blockily.
+        function addArch(d) {
+            const sfx = "a" + (++seq), lo = "lo-" + sfx, hi = "hi-" + sfx, ds = "ds-" + sfx;
+            const a = { lo, hi, ds, dots: "dot-" + sfx };
+            map.addSource(lo, { type: "raster", tileSize: 256, url: "pmtiles://" + ORIGIN + "/raster/" + d + ".pmtiles" });
+            map.addLayer({ id: lo, type: "raster", source: lo, maxzoom: 11, paint: { "raster-opacity": 0.9 } });
+            map.addSource(hi, { type: "raster", tileSize: 256, minzoom: 11, maxzoom: 13,
+                url: "pmtiles://" + ORIGIN + "/raster_hi/" + d + ".pmtiles" });
+            map.addLayer({ id: hi, type: "raster", source: hi, minzoom: 11, maxzoom: 14,
+                paint: { "raster-opacity": 0.92, "raster-resampling": "nearest" } });
+            map.addSource(ds, { type: "vector", minzoom: 12, maxzoom: 14, url: "pmtiles://" + ORIGIN + "/points/" + d + ".pmtiles" });
+            map.addLayer({
+                id: a.dots, type: "circle", source: ds, "source-layer": "anomalies", minzoom: 14,
+                paint: {
+                    "circle-color": DIV_MATCH, "circle-opacity": 0.92,
+                    "circle-radius": ["interpolate", ["exponential", 2], ["zoom"], 14, 1.3, 16, 5, 18, 22],
+                    "circle-stroke-color": "rgba(0,0,0,.35)",
+                    "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 15.5, 0, 17, 0.6]
+                }
+            });
+            applyArchVis(a);
+            return a;
+        }
+        function applyArchVis(a) {
+            const on = document.getElementById("t-anom").checked;
+            [a.lo, a.hi, a.dots].forEach((id) => { if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", on ? "visible" : "none"); });
+        }
+        function removeArch(a) {
+            if (!a) return;
+            if (a.start) { clearTimeout(a.start); a.start = null; }
+            if (a.poll) { clearInterval(a.poll); a.poll = null; }
+            if (a.to) { clearTimeout(a.to); a.to = null; }
+            [a.lo, a.hi, a.dots].forEach((id) => { if (map.getLayer(id)) map.removeLayer(id); });
+            [a.lo, a.hi, a.ds].forEach((id) => { if (map.getSource(id)) map.removeSource(id); });
+        }
+        let _loadTimer = null;
+        function setLoading(on) {
+            clearTimeout(_loadTimer); _loadTimer = null;
+            if (on) _loadTimer = setTimeout(() => hudDate.classList.add("loading"), 280);
+            else hudDate.classList.remove("loading");
+        }
+        // Look-ahead: while the current frame shows, warm the NEXT date's tiles for THIS
+        // viewport (0-opacity layers make MapLibre + PMTiles cache exactly the visible tiles)
+        // so the next play step swaps in instantly. Only the zoom-relevant layer actually
+        // fetches (lo is capped at z11, hi starts at z11). One warm set at a time.
+        function clearWarm() {
+            if (!warm) return;
+            warm.forEach((x) => { if (map.getLayer(x.l)) map.removeLayer(x.l); if (map.getSource(x.s)) map.removeSource(x.s); });
+            warm = null;
+        }
+        function prefetchNext(i) {
+            clearWarm();
+            const nx = items[i + 1]; if (!nx) return;
+            const w = [];
+            try {
+                const sLo = "wlo" + (++seq), lLo = "wll" + seq;
+                map.addSource(sLo, { type: "raster", tileSize: 256, url: "pmtiles://" + ORIGIN + "/raster/" + nx.d + ".pmtiles" });
+                map.addLayer({ id: lLo, type: "raster", source: sLo, maxzoom: 11, paint: { "raster-opacity": 0 } });
+                w.push({ s: sLo, l: lLo });
+                const sHi = "whi" + (++seq), lHi = "whl" + seq;
+                map.addSource(sHi, { type: "raster", tileSize: 256, minzoom: 11, maxzoom: 13, url: "pmtiles://" + ORIGIN + "/raster_hi/" + nx.d + ".pmtiles" });
+                map.addLayer({ id: lHi, type: "raster", source: sHi, minzoom: 11, paint: { "raster-opacity": 0 } });
+                w.push({ s: sHi, l: lHi });
+                const sDs = "wds" + (++seq), lDs = "wdl" + seq;
+                map.addSource(sDs, { type: "vector", minzoom: 12, maxzoom: 14, url: "pmtiles://" + ORIGIN + "/points/" + nx.d + ".pmtiles" });
+                map.addLayer({ id: lDs, type: "circle", source: sDs, "source-layer": "anomalies", minzoom: 14, paint: { "circle-opacity": 0, "circle-radius": 1 } });
+                w.push({ s: sDs, l: lDs });
+                warm = w;
+            } catch (e) { warm = w.length ? w : null; clearWarm(); }
+        }
+        // Resolve once the warmed next-date tiles (the zoom-relevant half) are cached, so play
+        // advances only when the next frame can snap in pre-loaded — no mid-load "stuck".
+        function warmReady(maxMs) {
+            return new Promise((resolve) => {
+                const z = map.getZoom();
+                const sid = warm && warm.length ? (z >= 14 ? (warm[2] && warm[2].s) : (z >= 11 ? (warm[1] && warm[1].s) : (warm[0] && warm[0].s))) : null;
+                if (!sid || !map.getSource(sid)) { resolve(); return; }
+                const t0 = Date.now();
+                const iv = setInterval(() => {
+                    if (!warm || !map.getSource(sid) || map.isSourceLoaded(sid) || Date.now() - t0 > maxMs) {
+                        clearInterval(iv); resolve();
+                    }
+                }, 80);
+            });
+        }
+        // Wait (bounded) for the style to be safe to mutate — adding the heavy per-date raster
+        // (and the z14+ dots vector) keeps isStyleLoaded() false briefly at high zoom; waiting
+        // (vs. risking a throw) keeps the animation smooth and alive.
+        function styleReady(maxMs) {
+            if (map.isStyleLoaded()) return Promise.resolve();
+            return new Promise((res) => {
+                const t0 = Date.now();
+                const iv = setInterval(() => {
+                    if (map.isStyleLoaded() || Date.now() - t0 > maxMs) { clearInterval(iv); res(); }
+                }, 50);
+            });
+        }
+        async function showArchive(i) {
+            const it = items[i]; if (!it) return;
+            label.textContent = it.date;
+            hudDate.textContent = it.date;
+            statusEl.textContent = "archive " + it.d + ".pmtiles";
+            if (window.tsOnDate) window.tsOnDate(it.date);   // move the Traces-chart playhead
+            await styleReady(1500);
+            if (pendArch) { removeArch(pendArch); pendArch = null; }
+            let a;
+            try { a = addArch(it.d); }
+            catch (e) { setLoading(false); return; }
+            pendArch = a;
+            return new Promise((resolve) => {
+                let done = false;
+                const finish = () => {
+                    if (done) return;
+                    done = true;
+                    clearTimeout(a.start); clearInterval(a.poll); clearTimeout(a.to);
+                    a.start = a.poll = a.to = null;
+                    setLoading(false);
+                    if (pendArch === a) { removeArch(curArch); curArch = a; pendArch = null; prefetchNext(i); }
+                    resolve();
+                };
+                const key = () => { const z = map.getZoom(); return z >= 14 ? a.ds : (z >= 11 ? a.hi : a.lo); };
+                setLoading(true);
+                // POLL the load state — "sourcedata" never fires for a date with no tiles in
+                // view, so the old swap waited out the timeout (looked frozen). The 130 ms
+                // head-start lets MapLibre queue the tiles before we trust isSourceLoaded.
+                a.start = setTimeout(() => {
+                    a.poll = setInterval(() => { const k = key(); if (map.getSource(k) && map.isSourceLoaded(k)) finish(); }, 80);
+                }, 130);
+                a.to = setTimeout(finish, 2000);                  // hard ceiling for a stuck load
+            });
+        }
+        function applyAnomVis() {
+            [curArch, pendArch].forEach((a) => { if (a) applyArchVis(a); });
+        }
+        document.getElementById("t-anom").onchange = applyAnomVis;
+
+        const btnPlay = document.getElementById("btn-play"), speedSel = document.getElementById("speed");
+        let playing = false;
+        slider.addEventListener("input", () => { pause(); showArchive(+slider.value); });
+        document.getElementById("prev").onclick = () => { pause(); slider.value = Math.max(0, +slider.value - 1); showArchive(+slider.value); };
+        document.getElementById("next").onclick = () => { pause(); slider.value = Math.min(items.length - 1, +slider.value + 1); showArchive(+slider.value); };
+
+        function pause() { playing = false; btnPlay.innerHTML = "&#9654;"; clearWarm(); }
+        async function play() {
+            playing = true; btnPlay.innerHTML = "&#9208;";
+            while (playing) {
+                slider.value = (+slider.value >= items.length - 1) ? 0 : +slider.value + 1;
+                try {
+                    await showArchive(+slider.value);         // show current (snaps in — prefetched)
+                    if (!playing) break;
+                    await warmReady(2500);                    // wait for the NEXT frame's tiles
+                } catch (e) { /* a single bad frame must never stop the animation */ }
+                if (!playing) break;
+                await new Promise(r => setTimeout(r, 220 / (+speedSel.value)));
+            }
+        }
+        btnPlay.onclick = () => { playing ? pause() : play(); };
+        document.addEventListener("keydown", (e) => {
+            if (e.key === "ArrowLeft") { e.preventDefault(); document.getElementById("prev").click(); }
+            if (e.key === "ArrowRight") { e.preventDefault(); document.getElementById("next").click(); }
+        });
+        // Traces chart → jump the date slider here (click a point on the plot).
+        window.tsSeekDate = (date) => {
+            const i = items.findIndex((it) => it.date === date);
+            if (i < 0) return;
+            pause();
+            slider.value = i;
+            showArchive(i);
+        };
+
+        map.on("load", async () => {
+            try {
+                items = await (await fetch("/raster_index.json")).json();
+            } catch (e) {
+                document.getElementById("err").style.display = "block";
+                document.getElementById("err").textContent = "raster_index.json not found";
+                return;
+            }
+            slider.max = items.length - 1;
+            slider.value = 0;
+            showArchive(0);
+        });
+    </script>
+    <script src="/about.js"></script>
+    <script src="/timeseries.js"></script>
+    <script src="/traces.js"></script>
+</body>
+
+</html>
